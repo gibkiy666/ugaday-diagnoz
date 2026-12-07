@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Угадай диагноз</title>
+<meta name="claude:search" content="Мини-игра для Telegram: клиническое фото, четыре варианта диагноза, таймер и очки. После ответа открывается короткий разбор с источником, в конце итог и кнопка поделиться. Похоже на викторину или квиз по дерматологии.">
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root{
+  --bg:var(--tg-theme-bg-color,#f4f6fb);
+  --card:var(--tg-theme-secondary-bg-color,#ffffff);
+  --text:var(--tg-theme-text-color,#1b2333);
+  --hint:var(--tg-theme-hint-color,#7a8599);
+  --accent:var(--tg-theme-button-color,#3b6cf6);
+  --accent-text:var(--tg-theme-button-text-color,#ffffff);
+  --ok:#1fb86b; --bad:#ef4b4b; --warn:#f5a524;
+  --radius:18px;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);
+  font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;overflow:hidden}
+#app{position:relative;height:100%;max-width:520px;margin:0 auto}
+.screen{position:absolute;inset:0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));display:flex;flex-direction:column;
+  overflow-y:auto;opacity:0;transform:translateX(40px);pointer-events:none;transition:opacity .35s ease,transform .35s ease}
+.screen.active{opacity:1;transform:none;pointer-events:auto}
+.screen.leave{opacity:0;transform:translateX(-40px)}
+button{font:inherit;border:0;cursor:pointer}
+.btn{background:var(--accent);color:var(--accent-text);border-radius:14px;padding:15px 18px;font-weight:600;font-size:17px;width:100%;
+  transition:transform .12s ease, filter .2s}
+.btn:active{transform:scale(.97)}
+.btn.ghost{background:transparent;color:var(--accent);border:2px solid var(--accent)}
+.tgonly .webbtn{display:none}
+
+/* старт */
+.hero{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:14px}
+.logo{width:110px;height:110px;border-radius:32px;background:linear-gradient(135deg,var(--accent),#8f5cf7);display:grid;place-items:center;
+  font-size:56px;box-shadow:0 12px 30px rgba(59,108,246,.35);animation:float 3s ease-in-out infinite}
+@keyframes float{50%{transform:translateY(-8px) rotate(-3deg)}}
+h1{margin:6px 0 0;font-size:28px}
+.sub{color:var(--hint);margin:0}
+.rules{background:var(--card);border-radius:var(--radius);padding:14px 16px;text-align:left;width:100%;display:grid;gap:8px;font-size:15px}
+.rules div{display:flex;gap:10px;align-items:flex-start}
+.disc{font-size:12.5px;color:var(--hint);text-align:center;margin:12px 0}
+
+/* вопрос */
+.top{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+.progress{flex:1;height:8px;background:rgba(127,127,127,.18);border-radius:8px;overflow:hidden}
+.progress i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--accent),#8f5cf7);border-radius:8px;transition:width .5s ease}
+.score{font-weight:700;font-variant-numeric:tabular-nums;min-width:62px;text-align:right}
+.score.bump{animation:bump .5s ease}
+@keyframes bump{40%{transform:scale(1.35);color:var(--ok)}}
+.timer{position:relative;width:44px;height:44px;flex:none}
+.timer svg{transform:rotate(-90deg)}
+.timer .t{position:absolute;inset:0;display:grid;place-items:center;font-weight:700;font-size:15px;font-variant-numeric:tabular-nums}
+.timer circle{fill:none;stroke-width:5}
+.timer .bgc{stroke:rgba(127,127,127,.2)}
+.timer .fg{stroke:var(--accent);stroke-linecap:round;transition:stroke-dashoffset 1s linear, stroke .3s}
+.timer.low .fg{stroke:var(--bad)} .timer.low .t{color:var(--bad);animation:pulse 1s infinite}
+@keyframes pulse{50%{transform:scale(1.15)}}
+.photo{position:relative;border-radius:var(--radius);overflow:hidden;background:#000;flex:none;animation:pop .45s ease}
+.photo img{display:block;width:100%;max-height:34vh;object-fit:contain;background:#111}
+.photo .src{position:absolute;left:0;right:0;bottom:0;padding:16px 10px 6px;font-size:11px;color:#fff;
+  background:linear-gradient(transparent,rgba(0,0,0,.7))}
+@keyframes pop{from{transform:scale(.92);opacity:0}}
+.case{margin:12px 2px;font-size:15.5px}
+.qnum{color:var(--hint);font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+.opts{display:grid;gap:10px}
+.opt{background:var(--card);color:var(--text);text-align:left;padding:14px 16px;border-radius:14px;font-size:16px;font-weight:500;
+  display:flex;gap:12px;align-items:center;box-shadow:0 1px 2px rgba(0,0,0,.06);border:2px solid transparent;
+  opacity:0;transform:translateY(12px);animation:in .4s ease forwards}
+.opt b{width:28px;height:28px;flex:none;border-radius:50%;display:grid;place-items:center;background:rgba(127,127,127,.15);font-size:14px}
+@keyframes in{to{opacity:1;transform:none}}
+.opt:active{transform:scale(.98)}
+.opt.ok{border-color:var(--ok);background:color-mix(in srgb,var(--ok) 16%,var(--card));animation:okpop .5s ease forwards}
+.opt.ok b{background:var(--ok);color:#fff}
+.opt.bad{border-color:var(--bad);background:color-mix(in srgb,var(--bad) 14%,var(--card));animation:shake .45s ease forwards}
+.opt.bad b{background:var(--bad);color:#fff}
+.opt.dim{opacity:.45!important}
+.opts.locked .opt{pointer-events:none}
+@keyframes okpop{0%{opacity:1}40%{transform:scale(1.04);opacity:1}100%{transform:none;opacity:1}}
+@keyframes shake{0%,100%{transform:none;opacity:1}20%,60%{transform:translateX(-8px);opacity:1}40%,80%{transform:translateX(8px);opacity:1}}
+
+/* разбор */
+.sheet{position:fixed;left:0;right:0;bottom:0;max-width:520px;margin:0 auto;background:var(--card);border-radius:24px 24px 0 0;
+  padding:10px 18px calc(18px + env(safe-area-inset-bottom));box-shadow:0 -10px 40px rgba(0,0,0,.18);transform:translateY(105%);
+  transition:transform .45s cubic-bezier(.2,.9,.3,1.1);z-index:5;max-height:70vh;overflow-y:auto}
+.sheet.show{transform:none}
+.sheet .grip{width:40px;height:5px;border-radius:5px;background:rgba(127,127,127,.3);margin:0 auto 12px}
+.verdict{display:flex;align-items:center;gap:10px;font-size:20px;font-weight:700;margin-bottom:6px}
+.verdict .ic{font-size:30px;animation:spin .6s ease}
+@keyframes spin{from{transform:scale(0) rotate(-180deg)}}
+.verdict.ok{color:var(--ok)} .verdict.bad{color:var(--bad)}
+.gain{font-size:14px;color:var(--hint);margin-bottom:8px}
+.answer{font-weight:600;margin:4px 0 8px}
+.expl{font-size:15px;margin:0 0 10px}
+.expl ul{margin:6px 0;padding-left:18px}
+.srcs{font-size:12px;color:var(--hint);border-top:1px solid rgba(127,127,127,.2);padding-top:8px;margin-bottom:12px}
+
+/* итог */
+.result{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:10px}
+.ring{position:relative;width:170px;height:170px}
+.ring svg{transform:rotate(-90deg)}
+.ring circle{fill:none;stroke-width:12}
+.ring .fg{stroke:url(#grad);stroke-linecap:round;transition:stroke-dashoffset 1.4s cubic-bezier(.3,.9,.3,1)}
+.ring .val{position:absolute;inset:0;display:grid;place-items:center;align-content:center}
+.ring .big{font-size:42px;font-weight:800;line-height:1}
+.ring .small{color:var(--hint);font-size:13px}
+.rank{font-size:22px;font-weight:700}
+.pts{font-size:16px;color:var(--hint)}
+.pts b{color:var(--text);font-size:22px}
+.stack{display:grid;gap:10px;width:100%;margin-top:10px}
+
+#confetti{position:fixed;inset:0;pointer-events:none;z-index:10}
+.flash{position:fixed;inset:0;pointer-events:none;z-index:4;opacity:0}
+.flash.ok{background:radial-gradient(circle,rgba(31,184,107,.35),transparent 70%);animation:fl .6s ease}
+.flash.bad{background:radial-gradient(circle,rgba(239,75,75,.3),transparent 70%);animation:fl .6s ease}
+@keyframes fl{30%{opacity:1}}
+</style>
+</head>
+<body>
+<div id="app">
+  <!-- Старт -->
+  <section class="screen active" id="s-start">
+    <div class="hero">
+      <div class="logo">🔬</div>
+      <h1>Угадай диагноз</h1>
+      <p class="sub">Дерматология · <span id="qcount"></span> клинических случаев</p>
+      <div class="rules">
+        <div><span>📸</span><span>Фото и короткая история пациента</span></div>
+        <div><span>⏱</span><span>30 секунд на ответ, чем быстрее, тем больше очков</span></div>
+        <div><span>🔥</span><span>Серия правильных ответов даёт бонус</span></div>
+        <div><span>📚</span><span>После каждого ответа разбор с источником</span></div>
+      </div>
+    </div>
+    <p class="disc">Материал образовательный и не заменяет консультацию врача.<br>Фото: Т. Фицпатрик и соавт. «Дерматология. Атлас-справочник», 1999.</p>
+    <button class="btn webbtn" id="b-start">Начать</button>
+  </section>
+
+  <!-- Вопрос -->
+  <section class="screen" id="s-q">
+    <div class="top">
+      <div class="timer" id="timer">
+        <svg width="44" height="44"><circle class="bgc" cx="22" cy="22" r="18"/><circle class="fg" id="tfg" cx="22" cy="22" r="18"/></svg>
+        <div class="t" id="tval">30</div>
+      </div>
+      <div class="progress"><i id="prog"></i></div>
+      <div class="score" id="score">0</div>
+    </div>
+    <div class="photo" id="photo"><img id="qimg" alt="Клиническое фото"><div class="src" id="qsrc"></div></div>
+    <div class="case"><div class="qnum" id="qnum"></div><div id="qtext"></div></div>
+    <div class="opts" id="opts"></div>
+  </section>
+
+  <!-- Итог -->
+  <section class="screen" id="s-res">
+    <div class="result">
+      <div class="ring">
+        <svg width="170" height="170">
+          <defs><linearGradient id="grad" x1="0" x2="1"><stop offset="0" stop-color="#3b6cf6"/><stop offset="1" stop-color="#8f5cf7"/></linearGradient></defs>
+          <circle cx="85" cy="85" r="72" stroke="rgba(127,127,127,.18)"/>
+          <circle class="fg" id="rfg" cx="85" cy="85" r="72"/>
+        </svg>
+        <div class="val"><div class="big" id="rcorrect">0</div><div class="small" id="rtotal"></div></div>
+      </div>
+      <div class="rank" id="rank"></div>
+      <div class="pts">Очки: <b id="rpts">0</b></div>
+      <div class="stack">
+        <button class="btn" id="b-share">📤 Поделиться результатом</button>
+        <button class="btn ghost" id="b-again">Сыграть ещё раз</button>
+      </div>
+    </div>
+    <p class="disc">Материал образовательный и не заменяет консультацию врача.</p>
+  </section>
+</div>
+
+<div class="sheet" id="sheet">
+  <div class="grip"></div>
+  <div class="verdict" id="verdict"></div>
+  <div class="gain" id="gain"></div>
+  <div class="answer" id="answer"></div>
+  <div class="expl" id="expl"></div>
+  <div class="srcs" id="srcs"></div>
+  <button class="btn webbtn" id="b-next">Дальше</button>
+</div>
+<div class="flash" id="flash"></div>
+<canvas id="confetti"></canvas>
+
+<script>
+/* ===== ВОПРОСЫ =====
+   Тексты взяты из «Угадай диагноз 1» и «Угадай диагноз 2».
+   Чтобы добавить случай: положите фото в img/ и допишите объект по образцу. */
+const FITZ = 'Т. Фицпатрик и соавт. «Дерматология. Атлас-справочник», 1999';
+const QUESTIONS = [
+  { img:'img/case1.jpg', fig:'рис. 5-1',
+    text:'Молодой мужчина. Сначала появилось одно крупное пятно на груди, через 1–2 недели множество мелких на туловище. Зуд слабый.',
+    options:['Каплевидный псориаз','Розовый лишай','Вторичный сифилис','Разноцветный лишай'], correct:1,
+    expl:'<b>Розовый лишай</b>: «материнская бляшка» с воротничком шелушения, затем вторичные высыпания по линиям Лангера. Вторичный сифилис исключайте серологией.',
+    sources:[FITZ+', рис. 5-1'] },
+  { img:'img/case2.jpg', fig:'рис. 12-1',
+    text:'Зудящие высыпания на запястье. Плоские блестящие папулы сиреневого оттенка, на поверхности белёсые прожилки.',
+    options:['Псориаз','Ограниченный нейродермит','Красный плоский лишай','Вторичный сифилис'], correct:2,
+    expl:'<b>Красный плоский лишай</b>: плоские полигональные сиреневые папулы и сетка Уикхема. Типичны сгибы запястий; осмотрите слизистую рта и ногти.',
+    sources:[FITZ+', рис. 12-1'] },
+  { img:'img/case3.jpg', fig:'рис. 14-2',
+    text:'Пятна на обоих коленях появились после мелких травм. Не шелушатся, не зудят, кожа в очагах не изменена, меняется только цвет.',
+    options:['Разноцветный лишай','Витилиго','Белый лишай (pityriasis alba)','Поствоспалительная гипопигментация'], correct:1,
+    expl:'<b>Витилиго</b>: молочно-белые пятна без шелушения, симметрично. Появление на местах травм называется феноменом Кёбнера. Под лампой Вуда очаги ярко светятся.',
+    sources:[FITZ+', рис. 14-2'] },
+  { img:'img/case4.jpg', fig:'рис. 28-5',
+    text:'Девушка, на животе несколько безболезненных узелков 1–2 мм с вдавлением в центре.',
+    options:['Простые бородавки','Милиум','Контагиозный моллюск','Ветряная оспа'], correct:2,
+    expl:'<b>Контагиозный моллюск</b> (поксвирус): перламутровые папулы с пупковидным вдавлением. При сдавлении выделяется творожистая масса.',
+    sources:[FITZ+', рис. 28-5'] },
+  { img:'img/case5.jpg', fig:'рис. 29-22',
+    text:'Перед появлением сыпи 2–3 дня была жгучая боль в шее и плече справа. Затем появились сгруппированные пузырьки и пустулы. Высыпания не переходят срединную линию.',
+    options:['Простой герпес','Контактный дерматит','Опоясывающий лишай','Буллёзное импетиго'], correct:2,
+    expl:'<b>Опоясывающий лишай</b> (herpes zoster): реактивация вируса ветряной оспы и опоясывающего лишая. Сгруппированные пузырьки по дерматому, с одной стороны, после продромальной боли. Опасное осложнение: постгерпетическая невралгия.',
+    sources:[FITZ+', рис. 29-22'] },
+  { img:'img/case6.jpg', fig:'рис. 25-1',
+    text:'Очаг на коже растёт около месяца, слегка зудит. Край ярче и приподнят, центр светлее.',
+    options:['Нумулярная экзема','Кольцевидная гранулёма','Дерматофития гладкой кожи','Розовый лишай'], correct:2,
+    expl:'<b>Дерматофития гладкой кожи</b>: шелушение и пузырьки по наружному краю, центр бледнее, зуд слабый.<ul>'+
+      '<li><b>Кольцевидная гранулёма</b>: кольцо из гладких плотных узелков, шелушения нет.</li>'+
+      '<li><b>Нумулярная экзема</b>: «монета» без бледного центра, пузырьки, корки, мокнутие, сильный зуд.</li>'+
+      '<li><b>Розовый лишай</b>: сначала материнская бляшка, через 1–2 недели мелкие пятна по линиям Лангера.</li></ul>'+
+      'Главное правило: сомневаетесь, сделайте соскоб с края до любой мази. Гормональная мазь без противогрибкового средства «стирает» картину грибка.',
+    sources:[FITZ+', рис. 25-1','КП РСНПМЦДВиК «Трихофития» (2025)','Caplan A.S. et al. Diagnosis and Management of Tinea Infections. Am Fam Physician. 2025;112(4):382–392'] },
+];
+
+/* ===== НАСТРОЙКИ ===== */
+const TIME = 30;            // секунд на вопрос
+const BASE = 100;           // очки за верный ответ
+const SPEED = 5;            // бонус за каждую оставшуюся секунду
+const STREAK = 25;          // бонус за каждый ответ в серии, начиная со второго
+const BOT_LINK = 'https://t.me/your_bot/app'; // заменить на ссылку вашего приложения
+
+/* ===== TELEGRAM ===== */
+const tg = window.Telegram && Telegram.WebApp;
+const inTG = !!(tg && tg.initData !== undefined && tg.platform && tg.platform !== 'unknown');
+if (inTG){
+  tg.ready(); tg.expand();
+  try{ tg.disableVerticalSwipes && tg.disableVerticalSwipes(); }catch(e){}
+  try{ tg.setHeaderColor('bg_color'); }catch(e){}
+  document.body.classList.add('tgonly');
+}
+const haptic = {
+  ok(){ inTG && tg.HapticFeedback && tg.HapticFeedback.notificationOccurred('success'); if(!inTG && navigator.vibrate) navigator.vibrate(30); },
+  bad(){ inTG && tg.HapticFeedback && tg.HapticFeedback.notificationOccurred('error'); if(!inTG && navigator.vibrate) navigator.vibrate([40,40,40]); },
+  tap(){ inTG && tg.HapticFeedback && tg.HapticFeedback.impactOccurred('light'); },
+  tick(){ inTG && tg.HapticFeedback && tg.HapticFeedback.selectionChanged(); }
+};
+let mainHandler = null;
+function mainButton(text, fn){
+  if(!inTG) return;
+  const mb = tg.MainButton;
+  if(mainHandler) mb.offClick(mainHandler);
+  if(!text){ mb.hide(); mainHandler=null; return; }
+  mainHandler = ()=>{ haptic.tap(); fn(); };
+  mb.setText(text); mb.onClick(mainHandler); mb.show();
+}
+
+/* ===== ИГРА ===== */
+const $ = id => document.getElementById(id);
+let order=[], idx=0, score=0, correct=0, streak=0, left=TIME, tId=null, locked=false;
+$('qcount').textContent = QUESTIONS.length;
+const C = 2*Math.PI*18; $('tfg').style.strokeDasharray = C;
+
+function show(id){
+  document.querySelectorAll('.screen').forEach(s=>{
+    if(s.classList.contains('active') && s.id!==id){ s.classList.remove('active'); s.classList.add('leave'); setTimeout(()=>s.classList.remove('leave'),400); }
+  });
+  $(id).classList.add('active');
+}
+function shuffle(a){ a=a.slice(); for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]];} return a; }
+
+function start(){
+  order = shuffle(QUESTIONS.map((_,i)=>i)); idx=0; score=0; correct=0; streak=0;
+  $('score').textContent='0'; haptic.tap(); show('s-q'); load();
+}
+function load(){
+  const q = QUESTIONS[order[idx]]; locked=false;
+  $('prog').style.width = (idx/QUESTIONS.length*100)+'%';
+  const ph=$('photo'); ph.style.animation='none'; ph.offsetWidth; ph.style.animation='';
+  $('qimg').src = q.img; $('qsrc').textContent = 'Фото: '+FITZ+', '+q.fig;
+  $('qnum').textContent = 'Случай '+(idx+1)+' из '+QUESTIONS.length;
+  $('qtext').textContent = q.text + ' Ваш диагноз?';
+  const box=$('opts'); box.innerHTML=''; box.classList.remove('locked');
+  const opts = shuffle(q.options.map((t,i)=>({t,i})));
+  opts.forEach((o,k)=>{
+    const b=document.createElement('button'); b.className='opt'; b.style.animationDelay=(k*70)+'ms';
+    b.innerHTML='<b>'+'АБВГ'[k]+'</b><span></span>'; b.querySelector('span').textContent=o.t;
+    b.dataset.i=o.i; b.onclick=()=>answer(o.i,b); box.appendChild(b);
+  });
+  mainButton(null);
+  left=TIME; drawTimer(); clearInterval(tId);
+  tId=setInterval(()=>{ left--; drawTimer(); if(left<=5 && left>0) haptic.tick(); if(left<=0){ clearInterval(tId); answer(-1,null); } },1000);
+}
+function drawTimer(){
+  $('tval').textContent=left; $('tfg').style.strokeDashoffset = C*(1-left/TIME);
+  $('timer').classList.toggle('low', left<=5);
+}
+function answer(i, btn){
+  if(locked) return; locked=true; clearInterval(tId);
+  const q=QUESTIONS[order[idx]]; const ok = i===q.correct;
+  $('opts').classList.add('locked');
+  document.querySelectorAll('.opt').forEach(b=>{
+    const bi=+b.dataset.i;
+    if(bi===q.correct) b.classList.add('ok'); else if(b===btn) b.classList.add('bad'); else b.classList.add('dim');
+  });
+  let gain=0;
+  if(ok){
+    streak++; correct++;
+    gain = BASE + left*SPEED + (streak>1 ? (streak-1)*STREAK : 0);
+    score+=gain; animateScore(); haptic.ok(); confetti(); flash('ok');
+  } else { streak=0; haptic.bad(); flash('bad'); }
+  setTimeout(()=>openSheet(q, ok, i===-1, gain), ok?650:750);
+}
+function openSheet(q, ok, timeout, gain){
+  const v=$('verdict');
+  v.className='verdict '+(ok?'ok':'bad');
+  v.innerHTML = ok ? '<span class="ic">✅</span> Верно!' : (timeout?'<span class="ic">⏰</span> Время вышло':'<span class="ic">❌</span> Не совсем');
+  $('gain').textContent = ok ? ('+'+gain+' очков'+(streak>1?' · серия '+streak+' 🔥':'')) : 'Серия прервана';
+  $('answer').textContent = 'Ответ: '+q.options[q.correct];
+  $('expl').innerHTML = q.expl;
+  $('srcs').innerHTML = '<b>Источники:</b><br>'+q.sources.map(s=>'— '+s).join('<br>');
+  $('sheet').scrollTop=0; $('sheet').classList.add('show');
+  const last = idx===QUESTIONS.length-1;
+  $('b-next').textContent = last ? 'Узнать результат' : 'Следующий случай';
+  mainButton(last ? 'Узнать результат' : 'Следующий случай', next);
+}
+function next(){
+  $('sheet').classList.remove('show'); mainButton(null);
+  idx++;
+  if(idx<QUESTIONS.length){ setTimeout(load,250); } else { setTimeout(finish,300); }
+}
+function animateScore(){
+  const el=$('score'); el.classList.remove('bump'); el.offsetWidth; el.classList.add('bump');
+  const from=+el.textContent, to=score, t0=performance.now();
+  (function step(t){ const p=Math.min(1,(t-t0)/600); el.textContent=Math.round(from+(to-from)*p); if(p<1) requestAnimationFrame(step); })(t0);
+}
+function rankFor(p){
+  if(p===1) return '🏆 Диагност от бога';
+  if(p>=.8) return '🥇 Опытный дерматолог';
+  if(p>=.5) return '🩺 Уверенный ординатор';
+  if(p>0)   return '📖 Есть что повторить';
+  return '🌱 Всё впереди';
+}
+function finish(){
+  $('prog').style.width='100%';
+  show('s-res');
+  const n=QUESTIONS.length, p=correct/n, R=2*Math.PI*72, fg=$('rfg');
+  fg.style.strokeDasharray=R; fg.style.transition='none'; fg.style.strokeDashoffset=R; fg.getBoundingClientRect();
+  fg.style.transition=''; setTimeout(()=>fg.style.strokeDashoffset=R*(1-p),100);
+  $('rtotal').textContent='из '+n+' верно';
+  $('rank').textContent=rankFor(p);
+  let c=0; const ci=setInterval(()=>{ $('rcorrect').textContent=c; if(c++>=correct) clearInterval(ci); },120);
+  const t0=performance.now(); (function step(t){ const k=Math.min(1,(t-t0)/1200); $('rpts').textContent=Math.round(score*k); if(k<1) requestAnimationFrame(step); })(t0);
+  if(p>=.8){ setTimeout(()=>{confetti(160); haptic.ok();},500); }
+  mainButton('📤 Поделиться результатом', share);
+}
+function share(){
+  const text = '🔬 «Угадай диагноз»: '+correct+' из '+QUESTIONS.length+' верно, '+score+' очков. '+rankFor(correct/QUESTIONS.length)+'. Попробуйте обогнать!';
+  const link = BOT_LINK.includes('your_bot') ? location.href.split('#')[0] : BOT_LINK;
+  const url = 'https://t.me/share/url?url='+encodeURIComponent(link)+'&text='+encodeURIComponent(text);
+  if(inTG) tg.openTelegramLink(url);
+  else if(navigator.share) navigator.share({text, url:link}).catch(()=>{});
+  else window.open(url,'_blank');
+}
+function flash(k){ const f=$('flash'); f.className='flash'; f.offsetWidth; f.className='flash '+k; }
+
+/* конфетти */
+const cv=$('confetti'), cx=cv.getContext('2d'); let parts=[], raf=null;
+function fit(){ cv.width=innerWidth*devicePixelRatio; cv.height=innerHeight*devicePixelRatio; }
+addEventListener('resize',fit); fit();
+function confetti(n=70){
+  const cols=['#3b6cf6','#8f5cf7','#1fb86b','#f5a524','#ef4b4b','#22c3e6'];
+  for(let i=0;i<n;i++) parts.push({x:cv.width/2,y:cv.height*.45,vx:(Math.random()-.5)*16*devicePixelRatio,vy:(-Math.random()*14-4)*devicePixelRatio,
+    s:(Math.random()*6+4)*devicePixelRatio,r:Math.random()*6,vr:(Math.random()-.5)*.4,c:cols[i%cols.length],life:1});
+  if(!raf) loop();
+}
+function loop(){
+  cx.clearRect(0,0,cv.width,cv.height);
+  parts.forEach(p=>{ p.vy+=.45*devicePixelRatio; p.x+=p.vx; p.y+=p.vy; p.vx*=.98; p.r+=p.vr; p.life-=.012;
+    cx.save(); cx.globalAlpha=Math.max(0,p.life); cx.translate(p.x,p.y); cx.rotate(p.r); cx.fillStyle=p.c; cx.fillRect(-p.s/2,-p.s/4,p.s,p.s/2); cx.restore(); });
+  parts=parts.filter(p=>p.life>0 && p.y<cv.height+50);
+  raf = parts.length ? requestAnimationFrame(loop) : (cx.clearRect(0,0,cv.width,cv.height), null);
+}
+
+$('b-start').onclick=start; $('b-next').onclick=()=>{haptic.tap();next();};
+$('b-share').onclick=share; $('b-again').onclick=start;
+mainButton('Начать игру', start);
+// предзагрузка фото
+QUESTIONS.forEach(q=>{ const i=new Image(); i.src=q.img; });
+</script>
+</body>
+</html>
